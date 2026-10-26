@@ -175,6 +175,9 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
 .gitem:last-child{border-bottom:0}
 .gbtns{display:grid;grid-auto-flow:column;grid-gap:6px;gap:6px}
 .hint{font-size:13px;color:var(--muted);line-height:1.45}
+.scroll-y{max-height:340px;overflow:auto;-webkit-overflow-scrolling:touch}
+.match-note{background:#2A2413;border:1px solid #6B5320;color:#FBE6BD;border-radius:12px;padding:8px 12px;font-size:14px}
+.ls-note{font-size:13px;opacity:.9;margin-top:2px}
 .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;padding:2px 6px;border-radius:6px;background:var(--accent-soft);color:#9BE3BC;border:1px solid var(--accent-line);vertical-align:middle}
 
 /* live (LiveStats feed, targets, four factors, their calls) */
@@ -646,9 +649,11 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
 
     var ord = editing ? sortedPoss(g) : [], pos = editing ? ord.indexOf(editing) + 1 : 0;
     return (editing ? '<div class="edit-banner spread" style="flex-wrap:wrap">' +
-        '<div style="min-width:0;margin:4px 8px 4px 0"><b>#' + esc(editing.n) + ' · ' + esc(editing.q) + '</b> (' + pos + ' of ' + ord.length + ') · ' +
+        '<div style="min-width:0;margin:4px 8px 4px 0"><b>#' + esc(editing.n) + ' · ' + esc(editing.q) + (editing.per != null ? ' ' + lvClock(editing.rem) : '') + '</b> (' + pos + ' of ' + ord.length + ') · ' +
           esc(editing.src + (editing.fin ? ' › ' + editing.fin : '') + (editing.cov ? ' · ' + editing.cov : '') + ' · ' + resText(editing)) +
-          (editing.quick ? ' <span class="tag todo">GAME DAY</span>' : '') + '<div style="font-size:13px;opacity:.8">Save changes moves you straight on to the next possession.</div></div>' +
+          (editing.quick ? ' <span class="tag todo">' + (editing.lsAdded ? 'ADDED' : 'GAME DAY') + '</span>' : '') +
+          (editing.lsNote ? '<div class="ls-note">LiveStats: ' + esc(editing.lsNote) + '</div>' : '') +
+          '<div style="font-size:13px;opacity:.8">' + (editing.src === TODO_SRC ? 'Pick the source, then save. ' : '') + 'Save changes moves you straight on to the next possession.</div></div>' +
         '<div class="gbtns"><button type="button" class="btn" data-a="editStep" data-v="-1"' + (pos > 1 ? '' : ' disabled') + '>‹ Prev</button>' +
           '<button type="button" class="btn" data-a="editStep" data-v="1"' + (pos < ord.length ? '' : ' disabled') + '>Skip ›</button>' +
           '<button type="button" class="btn ghost" data-a="editDone">Done</button></div></div>' : startBanner(g)) +
@@ -675,12 +680,15 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
       '</div>' + recentHTML(g);
   }
   function startBanner(g) {
-    var ord = sortedPoss(g); if (!ord.length) return '';
+    var ord = sortedPoss(g);
+    var mb = g.ls ? '<button type="button" class="btn' + (g.lsMatched ? '' : ' primary') + '" data-a="lsMatch">' + (g.lsMatched ? 'Re-match LiveStats' : 'Match to LiveStats') + '</button>' : '';
+    if (!ord.length) return mb ? '<div class="sample-banner spread" style="flex-wrap:wrap"><span style="margin:4px 8px 4px 0">Nothing logged in the game? Match to LiveStats puts in a placeholder for every possession.</span><div class="gbtns">' + mb + '</div></div>' : '';
+    if (g.ls && !g.lsMatched) return '<div class="sample-banner spread" style="flex-wrap:wrap"><span style="margin:4px 8px 4px 0">Before watching back, match to LiveStats: any possessions missed in the game go in as placeholders, and every possession gets its game clock.</span><div class="gbtns">' + mb + '</div></div>';
     var firstTodo = null;
     for (var i = 0; i < ord.length; i++) if (ord[i].quick) { firstTodo = ord[i]; break; }
     return '<div class="sample-banner spread" style="flex-wrap:wrap"><span style="margin:4px 8px 4px 0">Watching back? Go through the possessions in order. Each save moves on to the next one.</span>' +
       '<div class="gbtns">' + (firstTodo ? '<button type="button" class="btn primary" data-a="edit" data-v="' + firstTodo.id + '">Start at first needing detail (#' + firstTodo.n + ')</button>' : '') +
-      '<button type="button" class="btn" data-a="edit" data-v="' + ord[0].id + '">Start at #' + ord[0].n + '</button></div></div>';
+      '<button type="button" class="btn" data-a="edit" data-v="' + ord[0].id + '">Start at #' + ord[0].n + '</button>' + mb + '</div></div>';
   }
   function sortedPoss(g) { return g.poss.slice().sort(function (a, b) { return a.t - b.t || a.n - b.n; }); }
   function neighbour(g, id, step) {
@@ -690,7 +698,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
   }
   function openEdit(g, id) {
     var p = possById(g, id); if (!p) return;
-    S.f = { src: p.src, fin: p.fin, where: p.where, cov: p.cov, res: p.res, ft: p.ft, creator: p.creator, screener: p.screener, scorer: p.scorer, echoes: (p.echoes || []).slice() };
+    S.f = { src: srcDef(p.src) ? p.src : null, fin: p.fin, where: p.where, cov: p.cov, res: p.res, ft: p.ft, creator: p.creator, screener: p.screener, scorer: p.scorer, echoes: (p.echoes || []).slice() };
     S.editId = p.id; S.tab = 'log'; S.role = 'creator'; S.confirm = null;
     try { window.scrollTo(0, 0); } catch (e) {}
   }
@@ -799,8 +807,8 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i], dk = 'del:' + p.id;
       if (onlyTodo && !p.quick) continue;
-      rows += '<tr><td class="num">' + p.n + '</td><td>' + p.q + '</td><td class="num muted">' + hms(p.t) + '</td>' +
-        '<td><span class="dot" style="background:' + (srcDef(p.src) || { color: OTHER }).color + ';margin-right:8px"></span>' + esc(p.src) + (p.fin ? ' › ' + esc(p.fin) : '') + (p.early ? ' <span class="tag">EARLY</span>' : '') + (p.quick ? ' <span class="tag todo">GAME DAY</span>' : '') + '</td>' +
+      rows += '<tr><td class="num">' + p.n + '</td><td>' + p.q + '</td><td class="num' + (p.per != null ? '' : ' muted') + '">' + (p.per != null ? lvClock(p.rem) : hms(p.t)) + '</td>' +
+        '<td><span class="dot" style="background:' + (srcDef(p.src) || { color: OTHER }).color + ';margin-right:8px"></span>' + esc(p.src) + (p.fin ? ' › ' + esc(p.fin) : '') + (p.early ? ' <span class="tag">EARLY</span>' : '') + (p.quick ? ' <span class="tag todo">' + (p.lsAdded ? 'ADDED' : 'GAME DAY') + '</span>' : '') + '</td>' +
         '<td class="muted">' + esc([p.where, p.cov].filter(Boolean).join(' · ')) + '</td>' +
         '<td class="num">' + esc(whoText(p).replace(/ · $/, '')) + '</td>' +
         '<td>' + esc(resText(p)) + '</td>' +
@@ -811,10 +819,13 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
     var filt = todo ? '<div class="seg" role="group" aria-label="Show">' +
         '<button type="button" class="' + (onlyTodo ? '' : 'on') + '" data-a="listFilter" data-v="all">All</button>' +
         '<button type="button" class="' + (onlyTodo ? 'on' : '') + '" data-a="listFilter" data-v="quick">Needs detail (' + todo + ')</button></div>' : '';
-    return '<section class="card stack" aria-label="All possessions">' +
+    return (S.match && S.match.gid === g.id ? matchHTML(g, S.match) : '') + '<section class="card stack" aria-label="All possessions">' +
       '<div class="spread" style="flex-wrap:wrap"><div class="row"><h2 class="h" style="font-size:21px;margin-right:6px">' + (onlyTodo ? 'Needs detail' : 'All possessions') + '</h2>' + filt + '</div>' +
-        '<div class="gbtns"><button type="button" class="btn" data-a="exportCSV">Export CSV</button><button type="button" class="btn" data-a="exportJSON" data-v="' + g.id + '">Backup file</button><button type="button" class="btn" data-a="copyCSV">Copy CSV</button></div></div>' +
-      '<div class="scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Q</th><th>Logged</th><th>Source › finish</th><th>Where · cov</th><th>Players</th><th>Result</th><th class="r"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<div class="gbtns">' + (S.matchUndo && S.matchUndo.gid === g.id ? '<button type="button" class="btn" data-a="lsMatchUndo">Undo match</button>' : '') +
+          (S.match && S.match.gid === g.id ? '' : '<button type="button" class="btn' + (g.ls && !g.lsMatched ? ' primary' : '') + '" data-a="lsMatch">' + (g.lsMatched ? 'Re-match LiveStats' : 'Match to LiveStats') + '</button>') +
+          '<button type="button" class="btn" data-a="exportCSV">Export CSV</button><button type="button" class="btn" data-a="exportJSON" data-v="' + g.id + '">Backup file</button><button type="button" class="btn" data-a="copyCSV">Copy CSV</button></div></div>' +
+      (g.lsMatched ? '' : '<p class="hint" style="margin:0">Clock shows the time it was logged until the game is matched to LiveStats, then the game clock.</p>') +
+      '<div class="scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Q</th><th>Clock</th><th>Source › finish</th><th>Where · cov</th><th>Players</th><th>Result</th><th class="r"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '</section>';
   }
 
@@ -1107,13 +1118,13 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
 
   /* ---------- Export / import ---------- */
   function csvFor(g) {
-    var head = ['opponent', 'date', 'venue', 'n', 'quarter', 'logged_at', 'secs_since_q_start', 'source', 'finish', 'where', 'coverage', 'result', 'ft_made', 'points', 'creator', 'creator_name', 'screener', 'screener_name', 'shooter', 'shooter_name', 'early', 'needs_detail'];
+    var head = ['opponent', 'date', 'venue', 'n', 'quarter', 'logged_at', 'secs_since_q_start', 'source', 'finish', 'where', 'coverage', 'result', 'ft_made', 'points', 'creator', 'creator_name', 'screener', 'screener_name', 'shooter', 'shooter_name', 'early', 'needs_detail', 'period', 'game_clock', 'added_from_livestats'];
     var lines = [head.join(',')];
     var ps = g.poss.slice().sort(function (a, b) { return a.t - b.t; });
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i], m = g.marks && g.marks[p.q];
       var row = [g.opp, g.date, g.venue, p.n, p.q, new Date(p.t).toISOString(), m ? Math.round((p.t - m) / 1000) : '',
-        p.src, p.fin || '', p.where || '', p.cov || '', p.res, p.ft == null ? '' : p.ft, p.pts, p.creator || '', pName(g, p.creator), p.screener || '', pName(g, p.screener), p.scorer || '', pName(g, p.scorer), p.early ? 'yes' : 'no', p.quick ? 'yes' : 'no'];
+        p.src, p.fin || '', p.where || '', p.cov || '', p.res, p.ft == null ? '' : p.ft, p.pts, p.creator || '', pName(g, p.creator), p.screener || '', pName(g, p.screener), p.scorer || '', pName(g, p.scorer), p.early ? 'yes' : 'no', p.quick ? 'yes' : 'no', p.per != null ? lvPerLabel(p.per) : '', p.per != null ? lvClock(p.rem) : '', p.lsAdded ? 'yes' : 'no'];
       lines.push(row.map(function (c) { c = String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','));
     }
     return lines.join('\n');
@@ -1206,7 +1217,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
       var r = rows[i].split(','), per = Number(r[0]);
       if (r[1]) per = per > 4 ? per : 4 + per;
       var rem = lvSecs(r[2]);
-      out.push({ per: per, rem: rem, el: lvElapsed(d, per, rem), tno: Number(r[3]), c: r[4], ok: r[5] === '1', q: r[6] || '' });
+      out.push({ per: per, rem: rem, el: lvElapsed(d, per, rem), tno: Number(r[3]), c: r[4], ok: r[5] === '1', q: r[6] || '', no: r[7] || '' });
     }
     return out;
   }
@@ -1265,6 +1276,225 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
     var b = sget('books') || {}, k = lvOppKey(g), list = b[k] || [];
     for (var i = 0; i < list.length; i++) if (list[i].toLowerCase() === call.toLowerCase()) return;
     list.push(call); b[k] = list; sset('books', b);
+  }
+
+  /* ---------- Match to LiveStats (post game) ----------
+     The play-by-play is split into their possessions the way they're logged here: each shot, free-throw trip or turnover
+     ends one, and an offensive rebound starts a new one (a tip battle stays as one). These are lined up in order against
+     the logged possessions by result, quarter and rough timing. Anything LiveStats has that wasn't logged becomes a
+     placeholder in the right place, and every matched possession gets its game clock. */
+  var TODO_SRC = 'To tag';
+  var QUAL_TXT = { f: 'fast break', s: '2nd chance', p: 'in the paint', t: 'off our turnover' };
+  function perQ(per) { return per <= 4 ? 'Q' + per : 'OT'; }
+  function lsChances(d, them) {
+    var ev = d.events, out = [], used = {}, oreb = null, i, j;
+    function theirs(e) { return String(e.tno) === them; }
+    for (i = 0; i < ev.length; i++) {
+      if (used[i]) continue;
+      var e = ev[i];
+      if (e.c === 'X') continue;
+      if (!theirs(e)) { oreb = null; continue; }
+      if (e.c === 'O') { oreb = e; continue; }
+      if (e.c === 'D') { oreb = null; continue; }
+      var c = { per: e.per, rem: e.rem, el: e.el, no: e.no || '', q: e.q || '', oreb: !!oreb, kind: e.c, res: null, ft: null, pts: 0 };
+      if (e.c === '2' || e.c === '3') {
+        if (e.ok) {
+          // and-one: a single free throw by them at the same clock straight after the basket
+          var fts = [];
+          for (j = i + 1; j < ev.length && ev[j].el === e.el; j++) {
+            if (ev[j].c === 'X') continue;
+            if (theirs(ev[j]) && ev[j].c === '1') fts.push(j); else break;
+          }
+          if (fts.length === 1) { used[fts[0]] = true; c.res = ev[fts[0]].ok ? e.c + '+1' : e.c; }
+          else c.res = e.c;
+        } else {
+          // tip battle: a miss within 3s of their own offensive rebound that they rebound again stays one possession
+          var nx = null;
+          for (j = i + 1; j < ev.length; j++) if (ev[j].c !== 'X') { nx = ev[j]; break; }
+          if (oreb && e.el - oreb.el <= 3 && nx && theirs(nx) && nx.c === 'O' && nx.el - e.el <= 3) continue;
+          c.res = 'Miss';
+        }
+      } else if (e.c === '1') {
+        var made = e.ok ? 1 : 0;
+        for (j = i + 1; j < ev.length && ev[j].el === e.el; j++) {
+          if (ev[j].c === 'X') continue;
+          if (theirs(ev[j]) && ev[j].c === '1') { used[j] = true; made += ev[j].ok ? 1 : 0; } else break;
+        }
+        c.res = 'FTs'; c.ft = made;
+      } else if (e.c === 'T') c.res = 'TO';
+      else continue;
+      c.pts = ptsFor(c.res, c.ft);
+      out.push(c);
+      oreb = null;
+    }
+    return out;
+  }
+  function lsResText(c) {
+    if (c.res === 'FTs') return 'FTs ' + c.ft + ' made';
+    if (c.res === 'Miss') return (c.kind === '3' ? '3pt' : '2pt') + ' miss';
+    if (c.res === 'TO') return 'Turnover';
+    return c.pts + ' pts' + (c.res.indexOf('+1') > 0 ? ' (and-1)' : c.kind === '3' ? ' (three)' : '');
+  }
+  function lsHints(c) {
+    var h = [];
+    if (c.oreb) h.push('after their off. rebound');
+    for (var k = 0; k < c.q.length; k++) if (QUAL_TXT[c.q[k]]) h.push(QUAL_TXT[c.q[k]]);
+    return h.join(' · ');
+  }
+  function lsNote(g, c) {
+    var bits = [lvPerLabel(c.per) + ' ' + lvClock(c.rem), lsResText(c)];
+    if (c.no) bits.push('#' + c.no + (pName(g, c.no) ? ' ' + pName(g, c.no) : ''));
+    var h = lsHints(c); if (h) bits.push(h);
+    return bits.join(' · ');
+  }
+  function lsMatch(g) {
+    var d = LV.d;
+    if (!d) return null;
+    var them = lvWe() === '1' ? '2' : '1';
+    var L = lsChances(d, them), P = sortedPoss(g), i, j;
+    // where each logged possession sits in its quarter (by when it was logged) to tell similar results apart
+    var span = {};
+    for (i = 0; i < P.length; i++) { var sp = span[P[i].q] || (span[P[i].q] = { a: Infinity, b: -Infinity }); sp.a = Math.min(sp.a, P[i].t); sp.b = Math.max(sp.b, P[i].t); }
+    function fracP(p) { var sp = span[p.q]; return sp && sp.b > sp.a ? (p.t - sp.a) / (sp.b - sp.a) : 0.5; }
+    function fracL(c) { var len = lvPerLen(d, c.per); return (len - c.rem) / len; }
+    function base(c, p) {
+      var sc;
+      if (c.res === p.res) sc = (c.res !== 'FTs' || c.ft === p.ft) ? 10 : 6;
+      else if (c.pts > 0 && c.pts === p.pts) sc = 6;
+      else if (c.pts > 0 && p.pts > 0) sc = 3;
+      else if (!c.pts && !p.pts) sc = 3;
+      else sc = -6;
+      if (perQ(c.per) !== p.q) sc -= 4;
+      // already matched before: keep it on the same moment
+      if (p.per != null) sc += (p.per === c.per && Math.abs(p.rem - c.rem) <= 2) ? 8 : -4;
+      return sc;
+    }
+    function align(score) {
+      var n = L.length, m = P.length, D = [], B = [], i, j;
+      for (i = 0; i <= n; i++) { D.push(new Float64Array(m + 1)); B.push(new Int8Array(m + 1)); }
+      for (i = 1; i <= n; i++) B[i][0] = 1;
+      for (j = 1; j <= m; j++) B[0][j] = 2;
+      for (i = 1; i <= n; i++) for (j = 1; j <= m; j++) {
+        var best = D[i - 1][j], b = 1;
+        if (D[i][j - 1] > best) { best = D[i][j - 1]; b = 2; }
+        var sc = score(L[i - 1], P[j - 1], j - 1);
+        if (sc > 0 && D[i - 1][j - 1] + sc > best) { best = D[i - 1][j - 1] + sc; b = 3; }
+        D[i][j] = best; B[i][j] = b;
+      }
+      var out = [];
+      i = n; j = m;
+      while (i > 0 || j > 0) {
+        var k = B[i][j];
+        if (k === 3) { out.push({ c: L[i - 1], p: P[j - 1], j: j - 1 }); i--; j--; }
+        else if (k === 1) { out.push({ c: L[i - 1] }); i--; }
+        else { out.push({ p: P[j - 1], j: j - 1 }); j--; }
+      }
+      return out.reverse();
+    }
+    // first pass: result, quarter and where in the quarter it was logged
+    var ops = align(function (c, p) { return base(c, p) + (perQ(c.per) === p.q ? 2 - 3 * Math.abs(fracL(c) - fracP(p)) : 0); });
+    // second pass: estimate each logged possession's game time from the matched ones either side of it (not itself),
+    // so a gap in the logging shows where a possession was missed when neighbouring results look the same
+    for (var pass = 0; pass < 2; pass++) {
+      var anc = [];
+      for (i = 0; i < ops.length; i++) if (ops[i].c && ops[i].p) anc.push({ j: ops[i].j, t: ops[i].p.t, el: ops[i].c.el });
+      var est = [];
+      for (j = 0, i = 0; j < P.length; j++) {
+        while (i < anc.length && anc[i].j < j) i++;
+        var a = i > 0 ? anc[i - 1] : null, z = anc[i] && anc[i].j === j ? anc[i + 1] : anc[i];
+        var t = P[j].t, e;
+        if (a && z && z.t > a.t) e = a.el + (t - a.t) / (z.t - a.t) * (z.el - a.el);
+        else if (a) e = a.el + (t - a.t) / 1500;
+        else if (z) e = z.el - (z.t - t) / 1500;
+        else e = null;
+        est.push(e);
+      }
+      ops = align(function (c, p, j) {
+        var sc = base(c, p);
+        if (est[j] === null) return sc + (perQ(c.per) === p.q ? 2 - 3 * Math.abs(fracL(c) - fracP(p)) : 0);
+        return sc + Math.max(-4, 2 - Math.abs(est[j] - c.el) / 15);
+      });
+    }
+    var M = { gid: g.id, ops: ops, ls: L.length, logged: P.length, add: [], extra: [], matched: 0, qfix: 0, lsPts: 0, addPts: 0, logPts: gamePts(g), ended: d.ended };
+    for (i = 0; i < L.length; i++) M.lsPts += L[i].pts;
+    for (i = 0; i < ops.length; i++) {
+      var o = ops[i];
+      if (o.c && o.p) { M.matched++; if (perQ(o.c.per) !== o.p.q) M.qfix++; }
+      else if (o.c) { M.add.push(o.c); M.addPts += o.c.pts; }
+      else M.extra.push(o.p);
+    }
+    return M;
+  }
+  function lsApply(g, M) {
+    S.matchUndo = { gid: g.id, poss: JSON.parse(JSON.stringify(g.poss)), lsMatched: g.lsMatched || null };
+    var seq = [], run = [], prevT = null, i;
+    // placeholders sit between the logged possessions either side of them
+    function flush(nextT) {
+      for (var k = 0; k < run.length; k++) {
+        var t;
+        if (prevT !== null && nextT !== null) t = nextT > prevT ? prevT + (nextT - prevT) * (k + 1) / (run.length + 1) : prevT;
+        else if (prevT !== null) t = prevT + (k + 1) * 20000;
+        else if (nextT !== null) t = nextT - (run.length - k) * 20000;
+        else t = (g.created || Date.now()) + run[k].el * 1000;
+        run[k].p.t = t; seq.push(run[k].p);
+      }
+      run = [];
+    }
+    for (i = 0; i < M.ops.length; i++) {
+      var o = M.ops[i], c = o.c, p = o.p;
+      if (c && !p) {
+        p = { id: uid(), n: 0, q: perQ(c.per), t: 0, per: c.per, rem: c.rem, src: TODO_SRC, fin: null, where: null, cov: null,
+          res: c.res, ft: c.ft, pts: c.pts, creator: null, screener: null, scorer: c.res !== 'TO' && c.no ? c.no : null,
+          echoes: [], early: false, quick: true, lsAdded: true, lsNote: lsNote(g, c) };
+        run.push({ p: p, el: c.el });
+        continue;
+      }
+      flush(p.t);
+      if (c) {
+        p.per = c.per; p.rem = c.rem; p.q = perQ(c.per); p.lsNote = lsNote(g, c);
+        if (!p.scorer && c.no && c.res !== 'TO') p.scorer = c.no;
+      }
+      seq.push(p); prevT = p.t;
+    }
+    flush(null);
+    for (i = 0; i < seq.length; i++) seq[i].n = i + 1;
+    g.poss = seq; g.lsMatched = Date.now();
+    saveGame(g);
+  }
+  function matchHTML(g, M) {
+    var i, addRows = '', extraRows = '';
+    for (i = 0; i < M.add.length; i++) {
+      var c = M.add[i], nm = c.no ? pName(g, c.no, true) : '';
+      addRows += '<tr><td>' + perQ(c.per) + '</td><td class="num">' + lvClock(c.rem) + '</td><td>' + esc(lsResText(c)) + '</td>' +
+        '<td class="num">' + (c.no ? '#' + esc(c.no) + (nm ? ' <span class="muted">' + esc(nm) + '</span>' : '') : '<span class="muted">–</span>') + '</td>' +
+        '<td class="muted">' + esc(lsHints(c)) + '</td></tr>';
+    }
+    for (i = 0; i < M.extra.length; i++) {
+      var p = M.extra[i];
+      extraRows += '<tr><td class="num">' + p.n + '</td><td>' + p.q + '</td><td class="num muted">' + (p.per != null ? lvClock(p.rem) : hms(p.t)) + '</td><td>' + esc(p.src + (p.fin ? ' › ' + p.fin : '')) + '</td><td>' + esc(resText(p)) + '</td></tr>';
+    }
+    var after = M.logPts + M.addPts;
+    return '<div class="kpis">' +
+        kpi(M.ls, 'LiveStats possessions', M.lsPts + ' pts' + (M.ended ? '' : ' · game still live')) +
+        kpi(M.logged, 'logged on the iPad', M.logPts + ' pts') +
+        kpi(M.matched, 'matched', M.qfix ? M.qfix + ' had the wrong quarter and will be fixed' : 'in game order') +
+        kpi(M.add.length, 'missed', M.add.length ? M.addPts + ' pts to add as placeholders' : 'nothing to add') +
+      '</div>' +
+      '<section class="card stack" aria-label="Match to LiveStats" style="margin-bottom:12px">' +
+        '<div class="spread" style="flex-wrap:wrap"><h2 class="h" style="font-size:21px">Match to LiveStats</h2>' +
+          '<span class="muted" style="font-size:13px">' + (after === M.lsPts ? 'Points will then agree with LiveStats' : 'After this: ' + after + ' pts logged vs ' + M.lsPts + ' in LiveStats') + '</span></div>' +
+        (M.add.length ? '<div class="lbl">Missed possessions to add</div><div class="scroll-x scroll-y"><table class="tbl"><thead><tr><th>Q</th><th>Clock</th><th>Result</th><th>Player</th><th>LiveStats notes</th></tr></thead><tbody>' + addRows + '</tbody></table></div>'
+          : '<div class="empty" style="padding:14px">Every LiveStats possession is already in the list.</div>') +
+        (M.extra.length ? '<div class="match-note">' + M.extra.length + ' logged ' + (M.extra.length === 1 ? 'possession doesn\'t' : 'possessions don\'t') + ' line up with anything in LiveStats. ' +
+            (M.extra.length === 1 ? 'It stays' : 'They stay') + ' as logged; worth a look on video in case it was logged twice or the result is different.</div>' +
+          '<div class="scroll-x"><table class="tbl"><thead><tr><th>#</th><th>Q</th><th>When</th><th>Source › finish</th><th>Result</th></tr></thead><tbody>' + extraRows + '</tbody></table></div>' : '') +
+        '<p class="hint" style="margin:0">Placeholders go into the list in game order, carrying the result, clock and shooter from LiveStats, ready for source and detail in Post game. ' +
+          'Every matched possession also gets its game clock, and the list is renumbered in game order.</p>' +
+        (!M.add.length && g.lsMatched ? '<button type="button" class="btn big" data-a="lsMatchCancel">Close</button>' :
+        '<div class="g2" style="grid-template-columns:minmax(0,1fr) minmax(0,2.2fr)">' +
+          '<button type="button" class="btn big" data-a="lsMatchCancel">Cancel</button>' +
+          '<button type="button" class="btn big primary" data-a="lsMatchApply">' + (M.add.length ? 'Add ' + M.add.length + ' placeholder' + (M.add.length === 1 ? '' : 's') : 'Add game clocks') + '</button></div>') +
+      '</section>';
   }
 
   /* stats rebuilt from the play-by-play (matches the official box score) */
@@ -1567,11 +1797,14 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
       if (LV.gameId !== gid || LV.lsId !== id) return;
       var j = null;
       try { j = JSON.parse(x.responseText); } catch (e) {}
-      if (x.status === 200 && j && j.t1) { lvApply(j); LV.ok = true; LV.at = Date.now(); LV.err = ''; LV.fails = 0; lvRosterSync(gid); }
-      else lvFail(j && j.error ? j.error : (j ? 'Feed answered ' + x.status : 'nohost'));
+      if (x.status === 200 && j && j.t1) {
+        lvApply(j); LV.ok = true; LV.at = Date.now(); LV.err = ''; LV.fails = 0; lvRosterSync(gid);
+        if (S.matchWait === gid && games[gid] && S.view === 'game' && S.gameId === gid) { S.matchWait = null; S.match = lsMatch(games[gid]); S.tab = 'list'; render(); }
+      }
+      else { lvFail(j && j.error ? j.error : (j ? 'Feed answered ' + x.status : 'nohost')); if (S.matchWait === gid) { S.matchWait = null; toast('Couldn\'t get LiveStats: ' + lvErrText(LV.err)); } }
       done();
     };
-    x.onerror = function () { if (LV.gameId === gid && LV.lsId === id) { lvFail('offline'); done(); } };
+    x.onerror = function () { if (LV.gameId === gid && LV.lsId === id) { lvFail('offline'); if (S.matchWait === gid) { S.matchWait = null; toast('No connection: matching needs the iPad online'); } done(); } };
     x.ontimeout = function () { if (LV.gameId === gid && LV.lsId === id) { lvFail('Feed timed out'); done(); } };
     try { x.send(); } catch (e) { lvFail('offline'); done(); }
   }
@@ -1684,7 +1917,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
     var g = G(), f = S.f;
     if (a.indexOf('lv') === 0) { if (g && lvAct(a, v, g)) render(); return; }
     switch (a) {
-      case 'open': S.gameId = v; S.view = 'game'; S.tab = 'quick'; S.q = { src: null, fin: null, cov: null }; S.listFilter = 'all'; S.f = blankForm(); S.editId = null; S.role = 'creator'; S.rosterEdit = false; wake(); break;
+      case 'open': S.match = null; S.matchUndo = null; S.matchWait = null; S.gameId = v; S.view = 'game'; S.tab = 'quick'; S.q = { src: null, fin: null, cov: null }; S.listFilter = 'all'; S.f = blankForm(); S.editId = null; S.role = 'creator'; S.rosterEdit = false; wake(); break;
       case 'home': S.view = 'home'; S.editId = null; S.f = blankForm(); S.q = { src: null, fin: null, cov: null }; break;
       case 'ngVenue': S.newGame.venue = v; break;
       case 'startGame':
@@ -1736,11 +1969,32 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
         break;
       case 'del':
         if (S.confirm === 'del:' + v) {
+          S.matchUndo = null;
           for (var j = 0; j < g.poss.length; j++) if (g.poss[j].id === v) { g.poss.splice(j, 1); break; }
           saveGame(g); S.confirm = null; toast('Possession deleted');
         } else armConfirm('del:' + v);
         break;
-      case 'edit': openEdit(g, v); break;
+      case 'edit': S.matchUndo = null; openEdit(g, v); break;
+      case 'lsMatch':
+        S.match = null;
+        if (!g.ls) { S.tab = 'live'; toast('Connect this game to LiveStats first'); break; }
+        if (!LV.d || LV.gameId !== g.id) { S.matchWait = g.id; S.tab = 'list'; toast('Getting LiveStats…'); break; }
+        S.match = lsMatch(g); S.tab = 'list'; S.listFilter = 'all'; S.confirm = null;
+        try { window.scrollTo(0, 0); } catch (e) {}
+        break;
+      case 'lsMatchCancel': S.match = null; break;
+      case 'lsMatchApply':
+        if (!S.match || S.match.gid !== g.id) break;
+        var nAdd = S.match.add.length;
+        lsApply(g, S.match); S.match = null; S.listFilter = nAdd ? 'quick' : 'all';
+        toast(nAdd ? nAdd + ' placeholder' + (nAdd === 1 ? '' : 's') + ' added · game clocks on every possession' : 'Game clocks added');
+        break;
+      case 'lsMatchUndo':
+        if (S.matchUndo && S.matchUndo.gid === g.id) {
+          g.poss = S.matchUndo.poss; if (S.matchUndo.lsMatched) g.lsMatched = S.matchUndo.lsMatched; else delete g.lsMatched;
+          saveGame(g); S.matchUndo = null; toast('Match undone');
+        }
+        break;
       case 'editStep': var nb = neighbour(g, S.editId, Number(v)); if (nb) openEdit(g, nb.id); else toast(Number(v) > 0 ? 'That\'s the last possession' : 'That\'s the first possession'); break;
       case 'editDone': S.editId = null; S.f = blankForm(); S.tab = 'list'; break;
       case 'rosterEdit': S.rosterEdit = true; S.rosterDraft = g.roster.join(' '); break;
@@ -1770,6 +2024,9 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
       for (var i = 0; i < g.poss.length; i++) if (g.poss[i].id === S.editId) {
         var old = g.poss[i];
         rec.id = old.id; rec.n = old.n; rec.q = old.q; rec.t = old.t;
+        if (old.per != null) { rec.per = old.per; rec.rem = old.rem; }
+        if (old.lsNote) rec.lsNote = old.lsNote;
+        if (old.lsAdded) rec.lsAdded = true;
         g.poss[i] = rec;
       }
       var nx = neighbour(g, rec.id, 1);
